@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: [3.8, 3.9, "3.10", "3.11"]
+
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ matrix.python-version }}
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+    
+    - name: Run tests
+      run: |
+        pytest tests/ -v --tb=short
+    
+    - name: Test CLI commands (without API key)
+      run: |
+        # Test help commands
+        python main.py --help
+        python main.py prepare-save --help
+        python main.py search --help
+        
+        # Test basic functionality without API key
+        echo "Test conversation" | python main.py prepare-save
+        python main.py list-notes
+        python main.py list-notes --status=draft
+    
+    - name: Test with mock data
+      run: |
+        # Create a test conversation file
+        echo "User: How do we deploy the application?
+        Assistant: To deploy the application, you need to:
+        1. Build the Docker image
+        2. Push to registry
+        3. Deploy to Kubernetes
+        Action items:
+        - Create deployment script
+        - Set up monitoring" > test_conversation.txt
+        
+        # Test file input
+        python main.py prepare-save --file test_conversation.txt --url "https://chat.example.com/123"
+        
+        # List and search
+        python main.py list-notes --status=draft
+        python main.py search "deployment" || true  # May not find anything without real LLM
+
+  lint:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: "3.10"
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install flake8 black isort
+    
+    - name: Run linting
+      run: |
+        # Check formatting with black
+        black --check --diff .
+        
+        # Check import sorting with isort  
+        isort --check-only --diff .
+        
+        # Run flake8 for style and basic errors
+        flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+        flake8 . --count --exit-zero --max-complexity=10 --max-line-length=88 --statistics
